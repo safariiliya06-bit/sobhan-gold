@@ -1,0 +1,11 @@
+[project]
+name = "sobhan-gold"
+version = "1.0.0"
+description = "حسابداری سبحان"
+dependencies = ["flet==0.28.3", "jdatetime", "Pillow", "arabic-reshaper", "python-bidi"]
+requires-python = ">=3.12"
+
+[tool.flet]
+org = "com.sobhgold"
+product = "SobhanGold"
+company = "SobhanGold"
