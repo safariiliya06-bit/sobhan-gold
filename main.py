@@ -103,16 +103,18 @@ class App:
         page.scroll = ft.ScrollMode.AUTO
         page.window_width = 900; page.window_height = 800
         self.cash = 0.0; self.gold = 0.0; self.debts = {}; self.notes = []; self.history = []
-        self.last_price = 0; self.selected_debt = None; self.search_text = ""
+        self.last_price = 0; self.manual_gold_profit = 0.0; self.selected_debt = None; self.search_text = ""
         self.load_data()
 
         self.lbl_date = ft.Text("", color="white70", text_align=ft.TextAlign.CENTER, size=13)
-        self.lbl_stock = ft.Text("", size=18, weight=ft.FontWeight.BOLD, color=GOLD, text_align=ft.TextAlign.CENTER)
+        self.lbl_stock = ft.Text("", size=17, weight=ft.FontWeight.BOLD, color=GOLD, text_align=ft.TextAlign.CENTER)
+        self.btn_convert = ft.ElevatedButton("⇄  تبدیل پول به طلا", icon=ft.Icons.SWAP_HORIZ, bgcolor=GOLD, color="black", on_click=self.convert_all_cash_to_gold, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=20), padding=14))
         self.lbl_price = ft.Text("", size=13, color="white54", text_align=ft.TextAlign.CENTER)
         header = ft.Container(content=ft.Column([
             ft.Text("✨ حسابداری سبحان ✨", size=27, weight=ft.FontWeight.BOLD, color=GOLD, text_align=ft.TextAlign.CENTER),
             self.lbl_date, self.lbl_stock, self.lbl_price,
-        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=3),
+            ft.Row([self.btn_convert], alignment=ft.MainAxisAlignment.CENTER),
+        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=6),
             bgcolor=CARD, padding=18, border_radius=18, border=ft.border.all(1, BORDER))
 
         self.tab_buttons = {}; tabs = ft.Row(wrap=True, alignment=ft.MainAxisAlignment.CENTER, spacing=8)
@@ -143,8 +145,12 @@ class App:
     def view_home(self):
         self.search_field = ft.TextField(label="🔍 جستجو در بدهی و یادداشت", prefix_icon=ft.Icons.SEARCH, on_change=self.on_search)
         self.lbl_summary = ft.Text("", size=15)
+        self.summary_row = ft.Row([
+            ft.Container(self.lbl_summary, expand=1),
+            ft.IconButton(ft.Icons.EDIT, tooltip="تنظیم دستی سود طلا", icon_color=GOLD, icon_size=26, on_click=self.adjust_gold_profit_dialog)
+        ], vertical_alignment=ft.CrossAxisAlignment.START, spacing=2)
         return [
-            self.card("📊 موجودی و خلاصه کل", [self.lbl_summary,
+            self.card("📊 موجودی و خلاصه کل", [self.summary_row,
                 ft.Row([ft.ElevatedButton("⚙️ تنظیم موجودی اولیه", icon=ft.Icons.SETTINGS, on_click=self.set_stock_dialog),
                         ft.ElevatedButton("💾 بکاپ بگیر", icon=ft.Icons.BACKUP, on_click=self.backup)], wrap=True)]),
             self.card("⚡ دسترسی سریع", [self.search_field,
@@ -186,13 +192,62 @@ class App:
         return [self.card("🧮 ماشین‌حساب قیمت طلا", [self.calc_price, self.calc_weight, self.calc_profit,
                 self.lbl_calc, gold_btn("حساب کن", self.calculate)])]
 
+    def convert_all_cash_to_gold(self, e):
+        if self.cash <= 0:
+            return self.msg("تبدیل پول به طلا", "پولی در موجودی نیست که تبدیل کنی! 💵")
+        def ok(v):
+            try:
+                price = float(v[0] or 0)
+            except ValueError:
+                return self.msg("خطا ❌", "قیمت هر گرم رو عدد درست وارد کن!")
+            if price <= 0:
+                return self.msg("خطا ❌", "قیمت هر گرم طلا رو وارد کن!")
+            old_cash = self.cash
+            gained = old_cash / price
+            self.last_price = price
+            self.gold += gained
+            self.cash = 0.0
+            self.save_data(); self.refresh()
+            self.msg("تبدیل انجام شد ✅", f"💵 {fa(old_cash)} تومان کل پول تبدیل شد\n➜ 🟡 {gained:.3f} گرم طلا اضافه شد\n(هر گرم: {fa(price)} تومان)")
+        self.ask("💵 تبدیل کل پول به طلا 🟡", [f"قیمت هر گرم طلا (تومان):\nکل پول موجود: {fa(self.cash)} تومان\nهمه‌ش تبدیل می‌شود:"], ok, keyboard=[ft.KeyboardType.NUMBER], defaults=[str(int(self.last_price)) if self.last_price else ""])
+
+    def adjust_gold_profit_dialog(self, e):
+        total_sout = self.gold_profit()[0] * 1000
+        amount_field = ft.TextField(label="مقدار (صوت) - مثلا 102", keyboard_type=ft.KeyboardType.NUMBER)
+        def apply(sign, ev):
+            try:
+                sout = float(amount_field.value or 0)
+            except ValueError:
+                self.page.close(dlg); return self.msg("خطا ❌", "عدد درست وارد کنید!")
+            if sout <= 0:
+                self.page.close(dlg); return self.msg("خطا ❌", "مقدار صوت رو وارد کن!")
+            self.manual_gold_profit += sign * sout / 1000.0
+            self.save_data(); self.refresh()
+            self.page.close(dlg)
+            act = "به جیب زدی 💸" if sign < 0 else "اضافه شد 📈"
+            self.msg("سود طلا تنظیم شد ✅", f"{sout:.0f} صوت {act}\nسود فعلی: {self.gold_profit()[0]*1000:.0f} صوت ({self.gold_profit()[0]:.3f} گرم)")
+        btn_sub = ft.ElevatedButton("📉 به جیب زدم - کم کن", bgcolor=RED, color="white", expand=1, on_click=lambda ev: apply(-1, ev))
+        btn_add = ft.ElevatedButton("📈 اضافه کن", bgcolor=GREEN, color="white", expand=1, on_click=lambda ev: apply(1, ev))
+        dlg = ft.AlertDialog(title=ft.Text("🏆 سود طلا (صوت)", color=GOLD),
+            content=ft.Column([ft.Text(f"سود فعلی: {total_sout:.0f} صوت ({total_sout/1000:.3f} گرم)\n\nمثلا سودت 308 صوته، 102 صوت به جیب می‌زنی ← کم کن 📉\nیا می‌خوای اضافه کنی ← اضافه کن 📈", size=14), amount_field, ft.Row([btn_sub, btn_add], spacing=10)], tight=True, spacing=12),
+            actions=[ft.TextButton("❌ لغو", on_click=lambda ev: self.page.close(dlg))])
+        self.page.open(dlg)
+
+    def gold_profit(self):
+        sales_gold=sum(float(h.get("weight",0))*float(h.get("profit",0))/100 for h in self.history)
+        net_gold=sum(float(r.get("gold",0)) if isinstance(r,dict) else 0 for r in self.debts.values())
+        net_cash=sum(float(r.get("cash",0)) if isinstance(r,dict) else 0 for r in self.debts.values())
+        net_cash_gold=(net_cash/self.last_price) if self.last_price else 0
+        total = sales_gold+net_gold+net_cash_gold+self.manual_gold_profit
+        return total, sales_gold, net_gold, net_cash_gold
+
     def load_data(self):
         if os.path.exists(DATA_FILE):
             try:
                 with open(DATA_FILE, encoding="utf-8") as f: d = json.load(f)
                 self.cash = float(d.get("cash", 0)); self.gold = float(d.get("gold", 0))
                 self.notes = d.get("notes", []); self.history = d.get("history", [])
-                self.last_price = float(d.get("last_price", 0)); self.debts = {}
+                self.last_price = float(d.get("last_price", 0)); self.manual_gold_profit = float(d.get("manual_gold_profit", 0)); self.debts = {}
                 for name, v in d.get("debts", {}).items():
                     if isinstance(v, dict):
                         self.debts[name] = {"cash": float(v.get("cash", 0)), "gold": float(v.get("gold", 0)), "payments": v.get("payments", [])}
@@ -204,7 +259,7 @@ class App:
     def save_data(self):
         with open(DATA_FILE, "w", encoding="utf-8") as f:
             json.dump({"cash": self.cash, "gold": self.gold, "debts": self.debts, "notes": self.notes,
-                       "history": self.history, "last_price": self.last_price}, f, ensure_ascii=False)
+                       "history": self.history, "last_price": self.last_price, "manual_gold_profit": self.manual_gold_profit}, f, ensure_ascii=False)
 
     def msg(self, title, text, receipt=None):
         actions = [ft.TextButton("باشه", on_click=lambda e: self.page.close(dlg))]
@@ -375,7 +430,7 @@ class App:
 
     def refresh(self):
         self.lbl_date.value=f"تاریخ: {today_str()}"
-        self.lbl_stock.value=f"💵 نقد: {fa(self.cash)} تومان   |   🟡 طلا: {self.gold:.3f} گرم"
+        self.lbl_stock.value=f"💵 نقد: {fa(self.cash)} تومان\n🟡 طلا: {self.gold:.3f} گرم"
         self.lbl_price.value=f"قیمت روز هر گرم: {fa(self.last_price)} تومان" if self.last_price else "قیمت روز طلا: ثبت نشده"
         q=self.search_text
         if hasattr(self,"lbl_summary"):
@@ -383,9 +438,11 @@ class App:
             tg=sum(r["gold"] for r in self.debts.values() if r["gold"]>0)
             dc=sum(-r["cash"] for r in self.debts.values() if r["cash"]<0)
             dg=sum(-r["gold"] for r in self.debts.values() if r["gold"]<0)
+            gp, sg, ng, ncg = self.gold_profit()
             self.lbl_summary.value=(f"🟢 کل طلب ما: {fa(tc)} تومان | {tg:.3f} گرم\n"
                                     f"🔴 کل بدهی ما: {fa(dc)} تومان | {dg:.3f} گرم\n"
-                                    f"📈 سود فروش‌ها: {fa(sum(h['total']-h['weight']*h['price'] for h in self.history))} تومان")
+                                    f"🏆 سود طلا: {gp:.3f} گرم ({gp*1000:.0f} صوت)\n"
+                                    f"(فروش: {sg*1000:.0f} صوت + خالص بدهی/طلب طلا: {ng*1000:.0f} صوت + خالص طلب/بدهی پول به طلا: {ncg*1000:.0f} صوت + تنظیم دستی: {self.manual_gold_profit*1000:.0f} صوت)")
         if hasattr(self,"debt_list"):
             self.debt_list.controls.clear()
             shown=[(n,r) for n,r in self.debts.items() if q in n]
@@ -405,7 +462,7 @@ class App:
                                       color=GOLD if sel else "white", weight=ft.FontWeight.BOLD if sel else None),
                         subtitle=ft.Text(sub), on_click=lambda e,n=name: self.select_debt(n)),
                     bgcolor="#333333" if sel else "#252525", padding=6, border_radius=12,
-                    border=ft.border.all(1, GREEN if is_claim and not sel else RED if not sel else GOLD)))
+                    border=ft.border.all(1, GREEN if is_claim and not sel else RED if not sel else GOLD))) 
         if hasattr(self,"note_list"):
             self.note_list.controls.clear()
             shown_notes=[(i,n) for i,n in enumerate(self.notes) if q in n]
